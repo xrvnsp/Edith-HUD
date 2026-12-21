@@ -1,0 +1,14 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1045 &1
+EditorBuildSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/AssistantHud.unity
+    guid: 46fe93399e95fba419ec945a6a1562fc
+  m_configObjects:
+    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 3c48157b70d3a46e8a108a6c8141f177, type: 2}
+    com.unity.xr.openxr.settings4: {fileID: 11400000, guid: bcaf37b52e67cd74fa72e6c52e4f4f9c, type: 2}
+  m_UseUCBPForAssetBundles: 0

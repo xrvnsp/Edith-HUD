@@ -36,7 +36,7 @@ The greeting is followed by the gauntlets going on by themselves, once.
 
 ## What is in here
 
-This repository holds the HUD scene and the assets it uses, not a whole Unity project.
+A complete Unity project with just the HUD.
 
 | Folder | Holds |
 | --- | --- |
@@ -44,19 +44,21 @@ This repository holds the HUD scene and the assets it uses, not a whole Unity pr
 | `Assets/Assistant` | The HUD and gauntlet scripts, shaders and greeting sound |
 | `Assets/Viture`, `Assets/Yoga` | Hand tracking, hand outlines, poke buttons and the PC window |
 | `Assets/Editor` | The build menu |
+| `Assets/Samples` | Unity sample hand models and input actions |
+| `Assets/TextMesh Pro` | TextMesh Pro Essential Resources |
+| `Assets/XR`, `Assets/XRI`, `ProjectSettings` | XR and project settings, with OpenXR on for Windows |
+| `Packages` | The Unity packages, which Unity downloads on first open |
+
+The sample assets and TextMesh Pro resources are under their own licences.
 
 ## What you need
 
-- Unity 6000.0 (made with 6000.0.60f1), Built-in render pipeline
-- Packages: XR Hands 1.5.1, XR Interaction Toolkit 2.6.5, XR Plug-in Management 4.5.1, OpenXR 1.18.1,
-  Input System, uGUI 2.0
-- The VITURE XR SDK (`com.viture.xr`), from VITURE
-- Imported samples: XR Hands "HandVisualizer" and XR Interaction Toolkit "Starter Assets"
-- TextMesh Pro Essential Resources (Window > TextMeshPro)
-- VITURE Liquid as the active OpenXR runtime
+- Unity 6000.0.60f1 with Windows build support
+- To run it: VITURE Luma Ultra glasses, with VITURE Liquid as the active OpenXR runtime
+
+The VITURE SDK is not needed, as the program reaches the glasses through OpenXR.
 
 ## Build
 
-1. Copy `Assets` into a Unity project that has the list above.
-2. Turn on XR Plug-in Management for Windows.
-3. Run **Build > PC VR HUD (OpenXR)**. The program is written to `Builds/PC/PcVrHud`.
+1. Clone this repository and open the folder in Unity.
+2. Run **Build > PC VR HUD (OpenXR)**. The program is written to `Builds/PC/PcVrHud`.
