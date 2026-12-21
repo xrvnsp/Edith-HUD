@@ -1,0 +1,19 @@
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild*/
+[Ll]ogs/
+UserSettings/
+.vs/
+*.csproj
+*.sln
+*.user
+*.pdb
+*.apk
+
+# Vendor SDK and imported samples: get these from their sources (see README).
+/com.viture.xr/
+/Assets/Samples/
+/Assets/Samples.meta
+/Assets/TextMesh Pro/
+/Assets/TextMesh Pro.meta
