@@ -9,6 +9,7 @@ namespace SuryaMR
     /// so each hand is a rigged hand model that the XR Hands skeleton driver moves. The yoga scene then reads
     /// the fingertips from the model's joints, the same as with any other glasses.
     /// </summary>
+    [DefaultExecutionOrder(-100)]
     public sealed class VitureHandRoots : MonoBehaviour, IHandRoots
     {
         [Tooltip("Hand model with an XRHandSkeletonDriver, e.g. the XR Hands sample's Left Hand Tracking prefab.")]
@@ -67,18 +68,37 @@ namespace SuryaMR
             return (instance.transform, instance.AddComponent<TrackedFlag>());
         }
 
+        float leftUpdated = -1f, rightUpdated = -1f;
+        const float JointTimeout = 0.08f;
+
+        void RecordJoints(XRHandSubsystem source, XRHandSubsystem.UpdateSuccessFlags flags, XRHandSubsystem.UpdateType phase)
+        {
+            if ((flags & XRHandSubsystem.UpdateSuccessFlags.LeftHandJoints) != 0) leftUpdated = Time.unscaledTime;
+            if ((flags & XRHandSubsystem.UpdateSuccessFlags.RightHandJoints) != 0) rightUpdated = Time.unscaledTime;
+        }
+
+        void OnDisable()
+        {
+            if (hands != null) hands.updatedHands -= RecordJoints;
+            hands = null;
+            leftUpdated = rightUpdated = -1f;
+            if (leftFlag != null) leftFlag.IsTracked = false;
+            if (rightFlag != null) rightFlag.IsTracked = false;
+        }
+
         void Update()
         {
             if (hands == null || !hands.running)
             {
+                if (hands != null) hands.updatedHands -= RecordJoints;
                 hands = null;
                 SubsystemManager.GetSubsystems(subsystems);
                 foreach (var subsystem in subsystems)
-                    if (subsystem.running) { hands = subsystem; break; }
+                    if (subsystem.running) { hands = subsystem; hands.updatedHands += RecordJoints; break; }
             }
 
-            if (leftFlag != null) leftFlag.IsTracked = hands != null && hands.leftHand.isTracked;
-            if (rightFlag != null) rightFlag.IsTracked = hands != null && hands.rightHand.isTracked;
+            if (leftFlag != null) leftFlag.IsTracked = hands != null && hands.leftHand.isTracked && Time.unscaledTime - leftUpdated <= JointTimeout;
+            if (rightFlag != null) rightFlag.IsTracked = hands != null && hands.rightHand.isTracked && Time.unscaledTime - rightUpdated <= JointTimeout;
 
             if (leftAhead != null) leftAhead.Follow(hands != null ? hands.leftHand : default);
             if (rightAhead != null) rightAhead.Follow(hands != null ? hands.rightHand : default);

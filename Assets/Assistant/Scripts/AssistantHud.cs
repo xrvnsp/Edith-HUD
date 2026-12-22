@@ -46,8 +46,21 @@ namespace SuryaMR
         Material material;
         AudioSource voice;
         Transform room, panel, dock, view;
-        TextMeshPro title, under, clock, status, suitLabel;
-        bool suitCalled;
+        TextMeshPro title, under, clock, status;
+
+        // The three experiences the wearer picks between with the icon buttons.
+        enum Mode { None, IronMan, Strange, Web }
+        Mode mode;
+        MysticPortal portal;
+        float menuHold;
+        const float MenuHoldSeconds = 1f;
+        readonly WebShooter[] shooters = new WebShooter[2];
+        readonly CastingTrail[] trails = new CastingTrail[2];
+        Material streak, webFabric;
+        AudioClip thwip;
+        static readonly Color IronColour = new Color(0.75f, 0.2f, 0.12f, 0.85f);
+        static readonly Color StrangeColour = new Color(0.8f, 0.4f, 0.08f, 0.85f);
+        const float PortalAhead = 2f;
         readonly List<(Transform ring, float speed)> spinning = new List<(Transform, float)>();
         readonly List<(LineRenderer line, float radius, float from, float sweep)> arcs =
             new List<(LineRenderer, float, float, float)>();
@@ -67,6 +80,12 @@ namespace SuryaMR
         void Awake()
         {
             material = new Material(shader);
+            if (hands != null)
+            {
+                // Bridge a single missed camera reading, then hide the stale pose.
+                hands.SetDropoutTolerance(0.05f, 0.025f);
+                hands.HideUntrackedHands = true;
+            }
             voice = gameObject.AddComponent<AudioSource>();
             voice.playOnAwake = false;
             voice.spatialBlend = 0f;
@@ -78,6 +97,16 @@ namespace SuryaMR
             view = Group("View", transform);
             BuildGreeting();
             BuildButtons();
+            BuildPortal();
+            streak = Glow.Material(Glow.Streak);
+            webFabric = new Material(Resources.Load<Shader>("WebGlove"));
+            for (int i = 0; i < 2; i++)
+            {
+                shooters[i] = new WebShooter(transform, streak, webFabric, (HandSide)i);
+                trails[i] = new CastingTrail(transform, streak);
+            }
+            thwip = Clip("Web shot", 0.32f, (t, n) =>
+                (0.65f * n + 0.35f * Mathf.Sin(6.283f * (900f - 2500f * t) * t)) * Mathf.Exp(-15f * t));
             BuildView();
             for (int hand = 0; hand < 2; hand++)
                 for (int tip = 0; tip < 2; tip++)
@@ -147,6 +176,7 @@ namespace SuryaMR
             dock.gameObject.SetActive(false);
             view.gameObject.SetActive(false);
             title.maxVisibleCharacters = 0;
+            under.text = subtitle.ToUpperInvariant();
             under.alpha = 0f;
 
             // The rings draw themselves.
@@ -171,25 +201,75 @@ namespace SuryaMR
             }
             under.alpha = 1f;
             dock.gameObject.SetActive(true);
-            // Only the first time: afterwards the button decides.
-            if (!suitCalled) ToggleSuit();
+            // The wearer chooses: nothing is put on or opened until a button is pressed.
             greetingRun = null;
+            under.text = "CHOOSE YOUR EXPERIENCE";
         }
 
-        void ToggleSuit()
+        void Choose(Mode wanted)
         {
-            if (suit == null) return;
-            suitCalled = true;
-            if (suit.Worn) suit.TakeOff();
-            else suit.SuitUp();
-            suitLabel.text = suit.Worn ? "Suit off" : "Suit up";
+            if (finaleRun != null) return;
+            if (greetingRun != null)
+            {
+                StopCoroutine(greetingRun);
+                greetingRun = null;
+                DrawArcs(1f);
+                title.maxVisibleCharacters = greeting.Length;
+                under.alpha = 1f;
+                under.text = "CHOOSE YOUR EXPERIENCE";
+                dock.gameObject.SetActive(true);
+            }
+
+            voice.Stop();
+            mode = mode == wanted ? Mode.None : wanted;
+            dragging = -1;
+            menuHold = 0f;
+            Array.Clear(pinching, 0, pinching.Length);
+            foreach (var tip in tips) tip.gameObject.SetActive(false);
+            foreach (var shooter in shooters) shooter.Hide();
+            foreach (var trail in trails) trail.Clear();
+            portal.ResetCasting();
+            bool menu = mode == Mode.None;
+            if (menu) Place();
+            room.gameObject.SetActive(menu);
+            view.gameObject.SetActive(menu);
+            if (suit != null)
+            {
+                if (mode == Mode.IronMan && !suit.Worn) suit.SuitUp();
+                else if (mode != Mode.IronMan && suit.Worn) suit.TakeOff();
+            }
+            hands.ShowHandMeshes(mode != Mode.Web && mode != Mode.IronMan);
+        }
+
+        // The gateway opens in front of the wearer's eyes, level with them, out of arm's reach.
+        void OpenPortal()
+        {
+            Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+            forward = forward.sqrMagnitude < 1e-4f ? Vector3.forward : forward.normalized;
+            portal.Open(head.position + forward * PortalAhead, Quaternion.LookRotation(forward, Vector3.up));
         }
 
         void Update()
         {
-            // N does a snap, for trying it from the keyboard.
-            if (suit != null && Keyboard.current != null && Keyboard.current.nKey.wasPressedThisFrame) suit.Snap();
-            if (!placed) return;
+            if (!placed || finaleRun != null) return;
+            WatchHands();
+            var keys = Keyboard.current;
+            if (keys != null)
+            {
+                if (keys.digit1Key.wasPressedThisFrame) Choose(Mode.IronMan);
+                else if (keys.digit2Key.wasPressedThisFrame) Choose(Mode.Strange);
+                else if (keys.digit3Key.wasPressedThisFrame) Choose(Mode.Web);
+                if (mode == Mode.IronMan && suit != null && keys.nKey.wasPressedThisFrame) suit.Snap();
+                if (mode == Mode.Strange && portal.IsOpen && keys.wKey.wasPressedThisFrame) portal.NextWorld();
+            }
+            if (mode != Mode.None)
+            {
+                bool both = hands.HasLivePose(HandSide.Left) && hands.HasLivePose(HandSide.Right) &&
+                    hands.IsPinching(HandSide.Left) && hands.IsPinching(HandSide.Right);
+                menuHold = both ? menuHold + Time.deltaTime : 0f;
+                if (menuHold >= MenuHoldSeconds) Choose(Mode.None);
+                return;
+            }
             foreach (var (ring, speed) in spinning) ring.Rotate(0f, 0f, speed * Time.deltaTime, Space.Self);
             Fingertips();
             Carry();
@@ -197,10 +277,36 @@ namespace SuryaMR
             UpdateStatus();
         }
 
+        void HandEffects()
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var side = (HandSide)i;
+                if (mode == Mode.Web)
+                {
+                    if (!hands.HasLivePose(side)) shooters[i].LoseTracking();
+                    else if (shooters[i].Tick(((IHandRoots)tracking).HandRoot(i), Time.deltaTime))
+                        voice.PlayOneShot(thwip, 0.7f);
+                }
+                else if (mode == Mode.Strange)
+                {
+                    if (!hands.TryGetIndexTip(side, out Vector3 tip)) trails[i].Clear();
+                    else if (trails[i].Trace(tip, head.rotation))
+                    {
+                        if (portal.IsOpen) portal.NextWorld();
+                        else OpenPortal();
+                        foreach (var trail in trails) trail.Clear();
+                        break;
+                    }
+                }
+            }
+        }
+
         // After the head has moved this frame.
         void LateUpdate()
         {
             if (!placed) return;
+            HandEffects();
             viewForward = Vector3.Slerp(viewForward, head.forward, 1f - Mathf.Exp(-6f * Time.deltaTime)).normalized;
             view.SetPositionAndRotation(head.position + viewForward * FollowDistance,
                 Quaternion.LookRotation(viewForward, Vector3.up));
@@ -214,7 +320,7 @@ namespace SuryaMR
 
         void OnSnap(Vector3 at)
         {
-            if (!placed || finaleRun != null) return;
+            if (!placed || mode != Mode.IronMan || finaleRun != null) return;
             finaleRun = StartCoroutine(Finale());
         }
 
@@ -353,6 +459,29 @@ namespace SuryaMR
             }
         }
 
+        // Writes a line to the log whenever a hand is lost or found again, with how its palm faced and where it was the
+        // last time it was seen: the glasses' tracker loses some hand poses more than others, and this shows which.
+        readonly bool[] seenBefore = new bool[2];
+        readonly string[] lastSeen = new string[2] { "", "" };
+
+        void WatchHands()
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var side = (HandSide)i;
+                bool seen = hands.IsValid(side);
+                if (seen && portal.PalmFrame(side, out Vector3 palm, out Vector3 normal, out _))
+                {
+                    Vector3 away = palm - head.position;
+                    lastSeen[i] = $"palm {(Vector3.Dot(normal, away.normalized) > 0f ? "AWAY from" : "toward")} the face " +
+                                  $"({Vector3.Dot(normal, away.normalized):0.00}), {away.magnitude:0.00} m, {Vector3.Angle(head.forward, away):0} deg off-centre";
+                }
+                if (seen == seenBefore[i]) continue;
+                seenBefore[i] = seen;
+                Debug.Log($"[Hands] {side} {(seen ? "found" : "LOST")}. Last seen: {lastSeen[i]}");
+            }
+        }
+
         void Carry()
         {
             Color colour = Soft;
@@ -393,7 +522,8 @@ namespace SuryaMR
                             (state & UnityEngine.XR.InputTrackingState.Position) != 0;
             bool left = hands.TryGetIndexTip(HandSide.Left, out _), right = hands.TryGetIndexTip(HandSide.Right, out _);
             string seen = left && right ? "BOTH" : left ? "LEFT" : right ? "RIGHT" : "NONE";
-            status.text = $"HEAD {(position ? "6DoF" : "<color=#FFA633>3DoF</color>")}\nHANDS {seen}";
+            status.text = $"HEAD {(position ? "6DoF" : "<color=#FFA633>3DoF</color>")}\nHANDS {seen}" +
+                          (portal.IsOpen ? $"\nWORLD {portal.WorldName}" : "");
         }
 
         // ------------------------------------------------------------------ building
@@ -416,9 +546,15 @@ namespace SuryaMR
 
         void BuildButtons()
         {
-            Button("Replay", new Vector3(-0.115f, 0f, 0f), new Color(0.1f, 0.55f, 0.75f, 0.85f), Replay);
-            suitLabel = Button("Suit up", Vector3.zero, new Color(0.7f, 0.45f, 0.1f, 0.85f), ToggleSuit);
-            Button("Quit", new Vector3(0.115f, 0f, 0f), new Color(0.75f, 0.2f, 0.2f, 0.85f), Application.Quit);
+            var small = new Vector2(0.08f, 0.05f);
+            Button("Replay", new Vector3(-0.175f, 0f, 0f), small, new Color(0.1f, 0.55f, 0.75f, 0.85f), Replay);
+            Button("Quit", new Vector3(0.175f, 0f, 0f), small, new Color(0.75f, 0.2f, 0.2f, 0.85f), Application.Quit);
+
+            // The three experiences, each with a picture to tell it by.
+            var tall = new Vector2(0.095f, 0.08f);
+            IconButton("Iron Man", new Vector3(-0.06f, 0f, 0f), tall, IronColour, () => Choose(Mode.IronMan), DrawHelmet);
+            IconButton("Dr Strange", new Vector3(0.06f, 0f, 0f), tall, StrangeColour, () => Choose(Mode.Strange), DrawSeal);
+            IconButton("Web", new Vector3(0f, 0.1f, 0f), tall, new Color(0.14f, 0.34f, 0.8f, 0.85f), () => Choose(Mode.Web), DrawWeb);
             if (suit != null) suit.KeepClearOf = dock;
 
             var bar = Group("Handle", dock);
@@ -429,9 +565,15 @@ namespace SuryaMR
             handle.SetPosition(1, new Vector3(0.07f, 0f, 0f));
         }
 
-        TextMeshPro Button(string label, Vector3 at, Color colour, Action pressed)
+        TextMeshPro Button(string label, Vector3 at, Vector2 size, Color colour, Action pressed)
         {
-            var size = new Vector2(0.1f, 0.05f);
+            var (_, words) = IconButton(label, at, size, colour, pressed, null);
+            return words;
+        }
+
+        // A poke button with words on it, and a picture above them when it has one.
+        (PokeButton button, TextMeshPro words) IconButton(string label, Vector3 at, Vector2 size, Color colour, Action pressed, Action<Transform> picture)
+        {
             var root = Group(label, dock);
             root.localPosition = at;
             var cap = Group("Cap", root);
@@ -440,14 +582,92 @@ namespace SuryaMR
             var renderer = plate.gameObject.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
 
-            var words = Words(cap, "Label", new Vector3(0f, 0f, -0.002f), 0.2f, TextAlignmentOptions.Center);
+            float labelAt = 0f, labelSize = 0.2f;
+            if (picture != null)
+            {
+                var drawing = Group("Picture", cap);
+                drawing.localPosition = new Vector3(0f, size.y * 0.5f - 0.032f, -0.002f);
+                picture(drawing);
+                labelAt = -size.y * 0.5f + 0.014f;
+                labelSize = 0.12f;
+            }
+            var words = Words(cap, "Label", new Vector3(0f, labelAt, -0.002f), labelSize, TextAlignmentOptions.Center);
             words.text = label;
 
             var button = root.gameObject.AddComponent<PokeButton>();
             button.Configure(cap, renderer, colour, size);
             button.Init(hands);
             button.Pressed += pressed;
-            return words;
+            return (button, words);
+        }
+
+        void DrawWeb(Transform on)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                float angle = i * Mathf.PI / 4f;
+                Vector2 v = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 0.022f;
+                Poly(on, 0.0012f, Color.white, false, -v, v);
+            }
+            Poly(on, 0.0013f, Cyan, true, Ring(0.018f, 8));
+            Poly(on, 0.0013f, Cyan, true, Ring(0.009f, 8));
+        }
+
+        // A faceplate: a helmet seen from the front with two slanted eye slits.
+        void DrawHelmet(Transform on)
+        {
+            Color gold = new Color(1f, 0.82f, 0.4f, 1f);
+            Poly(on, 0.0016f, gold, true, new Vector2(-0.017f, 0.02f), new Vector2(0.017f, 0.02f), new Vector2(0.022f, 0.008f),
+                new Vector2(0.02f, -0.008f), new Vector2(0.011f, -0.02f), new Vector2(-0.011f, -0.02f), new Vector2(-0.02f, -0.008f),
+                new Vector2(-0.022f, 0.008f));
+            Poly(on, 0.0016f, Color.white, true, new Vector2(-0.018f, 0.006f), new Vector2(-0.004f, 0.002f), new Vector2(-0.006f, -0.003f),
+                new Vector2(-0.016f, -0.001f));
+            Poly(on, 0.0016f, Color.white, true, new Vector2(0.018f, 0.006f), new Vector2(0.004f, 0.002f), new Vector2(0.006f, -0.003f),
+                new Vector2(0.016f, -0.001f));
+            Poly(on, 0.0012f, gold, false, new Vector2(0f, 0.02f), new Vector2(0f, 0.01f));
+            Poly(on, 0.0012f, gold, false, new Vector2(-0.007f, -0.012f), new Vector2(0.007f, -0.012f));
+        }
+
+        // A seal: rings with an eight-pointed star inside, the kind of picture a spell is drawn from.
+        void DrawSeal(Transform on)
+        {
+            Color fire = new Color(1f, 0.93f, 0.75f, 1f);
+            Poly(on, 0.0016f, fire, true, Ring(0.022f, 40));
+            Poly(on, 0.0012f, Color.white, true, Ring(0.0165f, 32));
+            var corners = new Vector2[8];
+            for (int k = 0; k < 8; k++)
+            {
+                float a = (k * 3 % 8) * Mathf.PI / 4f + Mathf.PI / 8f;
+                corners[k] = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 0.0165f;
+            }
+            Poly(on, 0.0012f, fire, true, corners);
+            Poly(on, 0.0012f, Color.white, true, Ring(0.005f, 16));
+        }
+
+        static Vector2[] Ring(float radius, int steps)
+        {
+            var points = new Vector2[steps];
+            for (int i = 0; i < steps; i++)
+            {
+                float a = i * 2f * Mathf.PI / steps;
+                points[i] = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
+            }
+            return points;
+        }
+
+        void Poly(Transform parent, float width, Color colour, bool close, params Vector2[] points)
+        {
+            var line = Line(Group("Line", parent), width, colour);
+            line.loop = close;
+            line.positionCount = points.Length;
+            for (int i = 0; i < points.Length; i++) line.SetPosition(i, points[i]);
+        }
+
+        void BuildPortal()
+        {
+            var made = Group("Mystic portal", transform);
+            portal = made.gameObject.AddComponent<MysticPortal>();
+            portal.Init(hands, head);
         }
 
         void BuildView()
@@ -546,6 +766,9 @@ namespace SuryaMR
 
         void OnDestroy()
         {
+            if (webFabric != null) Destroy(webFabric);
+            if (streak != null) Destroy(streak);
+            if (thwip != null) Destroy(thwip);
             if (material != null) Destroy(material);
             if (flashLook != null) Destroy(flashLook);
         }

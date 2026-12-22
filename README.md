@@ -1,77 +1,89 @@
 # Edith HUD
 
-A heads-up display for VITURE Luma Ultra glasses, run from a Windows PC: a greeting, a clock and tracking
-status, buttons you poke with your finger, and armoured gauntlets that assemble over your hands, with a palm
-blast and a finger-snap finale. Built with Unity and OpenXR.
+A hands-free display for **VITURE Luma Ultra** glasses on Windows. Charge a palm blast, draw a portal in the air or aim a web with your index finger. Edith uses OpenXR for head and hand tracking.
 
-<p align="center"><img src="docs/demo.gif" alt="The gauntlet assembling from the fingertips, charging and firing" width="480"></p>
+[Download the latest release](https://github.com/xrvnsp/Edith-HUD/releases/latest) · [Controls](#controls) · [Build from source](#build-from-source)
 
-*The suit-up, the charge and the blast, rendered on a sample hand model (an animated picture, not a capture
-through the glasses).*
+| Iron Man | Dr Strange | Web |
+| :---: | :---: | :---: |
+| <img src="docs/gauntlet-palm.png" alt="Gold gauntlet with a glowing palm core" width="245"> | <img src="docs/mystic-nebula.png" alt="Gold gateway looking into a nebula" width="300"> | <img src="docs/web-glove.png" alt="Crimson glove with gold trim and cyan channels" width="245"> |
 
-| Back of the hand | Palm |
+*The images and animation here are Unity renders using sample hands. The glasses are see-through, so black areas leave the room visible.*
+
+## Run on Windows
+
+1. Connect the glasses to a Windows 11 PC with an NVIDIA GeForce GPU. Start VITURE Liquid and make it the active OpenXR runtime.
+2. Download the **win-x64.zip** file from [Releases](https://github.com/xrvnsp/Edith-HUD/releases/latest). Extract the entire archive.
+3. Launch **PcVrHud.exe**. Keep the data folder and DLLs beside it. The PC window shows the camera feed with the HUD overlaid.
+
+### Choose a mode
+
+After “Hello SP”, poke a button with your index finger. Pinch the bar below the buttons to move the menu. The greeting, clock, tracking indicators and buttons disappear when a mode starts.
+
+<p align="center"><img src="docs/mode-buttons.png" alt="Web above Replay, Iron Man, Dr Strange and Quit, with a grab bar below" width="540"></p>
+
+**Return to the menu** by pinching thumb and index finger on both hands for one second. You can also press the active mode’s number key again.
+
+## Web
+
+Point your index finger and center the dot on the target. Keep the index finger extended, spread your thumb and pinky, and fold the middle and ring fingers to make 🤟. The sight locks as you close your fingers. Open your hand to rearm.
+
+| Wrist launcher | Web impact |
+| :---: | :---: |
+| <img src="docs/web-glove.png" alt="Satin red glove with a luminous cuff" width="320"> | <img src="docs/web-impact.png" alt="A web spreading into a blue radial pattern" width="320"> |
+
+Both wrists fire independently. The strand follows your wrist while the far end stays fixed. It catches on virtual colliders or opens four metres away. Physical walls aren't mapped. Losing tracking hides the glove and won't fire a second shot when your hand returns.
+
+## Dr Strange
+
+Move either index finger to leave a gold trail. Draw a circle about 20 cm across in either direction within 2.5 seconds. The gateway opens at eye level two metres ahead. Draw another circle or press **W** to change skies. The view also changes every 18 seconds.
+
+| Nebula | Multiverse | Twin dawn |
+| :---: | :---: | :---: |
+| <img src="docs/mystic-nebula.png" alt="Stars and nebula" width="300"> | <img src="docs/mystic-multiverse.png" alt="Folded bands of light" width="300"> | <img src="docs/mystic-dawn.png" alt="Two suns and a ringed planet" width="300"> |
+
+Hold a palm facing away from you to see a small rotating circle. The portal shader draws all three skies procedurally.
+
+## Iron Man
+
+The gauntlets assemble from fingertips to cuff. Face an open palm away from you to charge the core. Push forward or keep holding to fire.
+
+<p align="center"><img src="docs/demo.gif" alt="Gauntlet assembly, charge and palm blast" width="460"></p>
+
+| Back of hand | Palm |
+| :---: | :---: |
+| <img src="docs/gauntlet-back.png" alt="Red and gold articulated plates" width="300"> | <img src="docs/gauntlet-palm.png" alt="Charged palm core" width="300"> |
+
+**Flash warning.** The snap finale includes a bright full-view flash. To trigger it, press thumb and middle finger together and flick the middle finger toward your palm. “LOVE YOU 3000” appears as the flash fades.
+
+## Controls
+
+| Key | Action |
 | --- | --- |
-| <img src="docs/gauntlet-back.png" alt="Red and gold gauntlet, back of the hand" width="350"> | <img src="docs/gauntlet-palm.png" alt="Gauntlet palm with a glowing core" width="350"> |
+| `1` / `2` / `3` | Iron Man / Dr Strange / Web. Repeat the active key to return to the menu. |
+| `W` / `N` | Change an open portal’s sky / test the Iron Man finale. |
+| `M` / `H` | Toggle the camera picture / help. |
+| `C` / `R` | Calibrate by clicking fingertips on the frozen picture / reset calibration. |
+| `,` / `.` | Adjust the PC overlay delay. |
+| `-` / `=` | Adjust hand motion prediction. |
+| `[` / `]` and arrows | Resize and reposition the overlay. |
 
-## What it does
+If the glasses disconnect, reconnect them and restart Liquid before relaunching the HUD. Short tracking gaps can hide the hand effects. Gesture thresholds and visual comfort still need testing on physical glasses.
 
-- **Greeting:** "Hello SP" with turning rings and a spoken welcome, fixed in the room.
-- **Status:** a clock, head tracking (6DoF or 3DoF) and which hands are seen, following your view.
-- **Buttons:** Replay, Suit up / Suit off and Quit. Poke them with your index finger. Pinch the bar under them
-  to move them.
-- **Gauntlets:** shaped to your hands from the tracked joints. When you suit up they assemble in about two and
-  a half seconds: plates appear at the fingertips and slide on finger by finger, back toward the knuckles, then
-  the knuckle guards and joint pins snap in, the back and palm plates close over the hand, the forearm cuff locks
-  on and the palm core lights up, with a clank at each stage.
-- **Palm blast:** hold an open hand with the palm facing away from you to charge it. Light gathers in the palm
-  and sparks are drawn into it. Push forward, or hold on a moment, and it fires: a muzzle flash, a crackling
-  white-cyan beam with a soft halo, shock rings, flying sparks and a flare where it lands.
-- **Finger snap:** press the thumb and middle finger together and flick the middle finger onto the palm. A
-  click, then a deep boom as the view washes white and the HUD disappears; "LOVE YOU 3000" types out as the
-  white clears, stays a few seconds and fades, and the HUD returns. The flash is held to about 60% of full
-  white, as a whole view at full brightness is a heavy load for the glasses.
-- **PC window:** shows the glasses' camera with the HUD over it.
+## Build from source
 
-The greeting is followed by the gauntlets going on by themselves, once. The snap works with or without the suit.
+Open the repository in **Unity 6000.0.60f1** with Windows build support. Let Unity restore packages, then select **Build > PC VR HUD (OpenXR)**. The executable is written to `Builds/PC/PcVrHud/PcVrHud.exe`. No separate VITURE SDK is required.
 
-### Keys in the PC window
-
-| Key | Does |
+| Path | Contents |
 | --- | --- |
-| `C` | Lines the camera up with your hands: click your fingertips on the frozen picture |
-| `,` `.` | How late the drawing is shown, to match the camera |
-| `-` `=` | How far ahead the hands are drawn |
-| `[` `]` and arrows | Size and position of the drawing |
-| `R` | Forgets the camera measurement |
-| `M` | Camera picture on or off |
-| `N` | Plays the finger-snap finale, for trying it without a snap |
-| `H` | Hides the help |
+| `Assets/Scenes/AssistantHud.unity` | XR rig and HUD entry point |
+| `Assets/Assistant` | Runtime HUD, gesture effects, shaders and audio |
+| `Assets/Viture`, `Assets/Yoga` | Tracking, hand prediction, poke controls and PC mirror |
+| `Assets/Editor` | Windows build menu and glove mesh import |
+| `Assets/XR`, `Assets/XRI`, `ProjectSettings`, `Packages` | OpenXR, input and Unity configuration |
 
-## What is in here
+### Publishing
 
-A complete Unity project with just the HUD.
+Pushing a version tag such as `v0.1.0` runs [Publish release](https://github.com/xrvnsp/Edith-HUD/actions/workflows/release.yml). The workflow uses `docs/releases/<tag>.md` when available and otherwise generates notes. Build the Windows player locally, zip the contents of `Builds/PC/PcVrHud` and attach the ZIP and its SHA-256 checksum to the release.
 
-| Folder | Holds |
-| --- | --- |
-| `Assets/Scenes` | The `AssistantHud` scene |
-| `Assets/Assistant` | The HUD and gauntlet scripts, shaders (armour, HUD lines and a glow shader for flashes, beams and sparks) and the greeting sound |
-| `Assets/Viture`, `Assets/Yoga` | Hand tracking, hand outlines, poke buttons and the PC window |
-| `Assets/Editor` | The build menu |
-| `Assets/Samples` | Unity sample hand models and input actions |
-| `Assets/TextMesh Pro` | TextMesh Pro Essential Resources |
-| `Assets/XR`, `Assets/XRI`, `ProjectSettings` | XR and project settings, with OpenXR on for Windows |
-| `Packages` | The Unity packages, which Unity downloads on first open |
-
-The sample assets and TextMesh Pro resources are under their own licences.
-
-## What you need
-
-- Unity 6000.0.60f1 with Windows build support
-- To run it: VITURE Luma Ultra glasses, with VITURE Liquid as the active OpenXR runtime
-
-The VITURE SDK is not needed, as the program reaches the glasses through OpenXR.
-
-## Build
-
-1. Clone this repository and open the folder in Unity.
-2. Run **Build > PC VR HUD (OpenXR)**. The program is written to `Builds/PC/PcVrHud`.
+Unity sample assets and TextMesh Pro resources retain their own licences. This independent fan project uses original armour, glove and gateway designs. It is unaffiliated with Marvel or Disney.

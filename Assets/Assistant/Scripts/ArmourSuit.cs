@@ -139,6 +139,9 @@ namespace SuryaMR
         public void TakeOff()
         {
             Worn = false;
+            sound.Stop();
+            sparks.Clear();
+            AgeBeams(true);
             hands.ShowHandMeshes(true);
             foreach (var hand in worn)
                 if (hand != null) { hand.root.SetActive(false); hand.charge = 0f; hand.ready = 0f; }
@@ -154,7 +157,7 @@ namespace SuryaMR
             foreach (var hand in worn)
             {
                 if (hand == null) continue;
-                if (hands.IsValid(hand.side)) Snaps(hand);
+                if (Worn && hands.IsValid(hand.side)) Snaps(hand);
                 else hand.pressed = false;
                 bool shown = Worn && hands.IsValid(hand.side);
                 if (hand.root.activeSelf != shown) hand.root.SetActive(shown);
@@ -742,13 +745,13 @@ namespace SuryaMR
             line.widthMultiplier = width;
         }
 
-        void AgeBeams()
+        void AgeBeams(bool clear = false)
         {
             for (int i = beams.Count - 1; i >= 0; i--)
             {
                 var beam = beams[i];
                 float age = Time.time - beam.born;
-                if (age >= BoltLife)
+                if (clear || age >= BoltLife)
                 {
                     Destroy(beam.muzzle.GetComponent<MeshRenderer>().sharedMaterial);
                     Destroy(beam.impact.GetComponent<MeshRenderer>().sharedMaterial);

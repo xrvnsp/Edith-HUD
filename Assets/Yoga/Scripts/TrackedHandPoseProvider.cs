@@ -157,7 +157,11 @@ namespace SuryaMR
             return ready;
         }
 
+        public bool HideUntrackedHands { get; set; }
+        public bool HasLivePose(HandSide side) => IsValid(side) && IsRawTracked(Get(side));
+
         bool ShouldHideMesh(HandSide side) =>
+            (HideUntrackedHands && !IsValid(side)) ||
             hideTrackedHandMeshes && !RevealHands && !alwaysShowHands && !meshFallback[(int)side];
 
         void LateUpdate()
@@ -361,6 +365,16 @@ namespace SuryaMR
                 catch (Exception) { return false; }
             }
             return true;
+        }
+
+        /// <summary>
+        /// How a hand that flickers is treated: it stays valid, at its last pose, for this long after tracking is lost,
+        /// and is valid again this long after it is seen once more. Overrides what the scene holds.
+        /// </summary>
+        public void SetDropoutTolerance(float graceSeconds, float stableSeconds)
+        {
+            lostGrace = Mathf.Max(0f, graceSeconds);
+            minStableTime = Mathf.Max(0f, stableSeconds);
         }
 
         /// <summary>True when the hand is tracked and has been stable for minStableTime.</summary>

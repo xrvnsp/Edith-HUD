@@ -1,0 +1,36 @@
+name: Publish release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+concurrency: release-${{ github.ref }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish the tagged release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected vMAJOR.MINOR.PATCH"; exit 1; }
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists for $TAG"
+            exit 0
+          fi
+          notes="docs/releases/$TAG.md"
+          if gh api "repos/$GH_REPO/contents/$notes?ref=$TAG" -H 'Accept: application/vnd.github.raw+json' > notes.md; then
+            gh release create "$TAG" --verify-tag --title "Edith HUD $TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" --verify-tag --title "Edith HUD $TAG" --generate-notes
+          fi
