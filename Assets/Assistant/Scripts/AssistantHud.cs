@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.XR;
 
 namespace SuryaMR
@@ -28,6 +29,8 @@ namespace SuryaMR
         [SerializeField] ArmourSuit suit;
         [SerializeField] string greeting = "Hello SP";
         [SerializeField] string subtitle = "All systems online";
+        [Tooltip("Shown after the white flash of a finger snap.")]
+        [SerializeField] string finale = "Love you 3000";
 
         static readonly Color Cyan = new Color(0.25f, 0.85f, 1f, 1f);
         static readonly Color Soft = new Color(0.25f, 0.85f, 1f, 0.45f);
@@ -55,7 +58,11 @@ namespace SuryaMR
         Vector3 grabbedAt, viewForward = Vector3.forward;
         float awaySince = -1f;
         bool placed;
-        Coroutine greetingRun;
+        Coroutine greetingRun, finaleRun;
+        Transform flash, finaleGroup;
+        Material flashLook;
+        TextMeshPro finaleText;
+        AudioClip snapClick, snapBoom;
 
         void Awake()
         {
@@ -79,8 +86,19 @@ namespace SuryaMR
                     tips[hand, tip].transform.parent.gameObject.SetActive(true);
                     tips[hand, tip].gameObject.SetActive(false);
                 }
+            BuildFinale();
             room.gameObject.SetActive(false);
             view.gameObject.SetActive(false);
+        }
+
+        void OnEnable()
+        {
+            if (suit != null) suit.Snapped += OnSnap;
+        }
+
+        void OnDisable()
+        {
+            if (suit != null) suit.Snapped -= OnSnap;
         }
 
         IEnumerator Start()
@@ -169,6 +187,8 @@ namespace SuryaMR
 
         void Update()
         {
+            // N does a snap, for trying it from the keyboard.
+            if (suit != null && Keyboard.current != null && Keyboard.current.nKey.wasPressedThisFrame) suit.Snap();
             if (!placed) return;
             foreach (var (ring, speed) in spinning) ring.Rotate(0f, 0f, speed * Time.deltaTime, Space.Self);
             Fingertips();
@@ -184,6 +204,113 @@ namespace SuryaMR
             viewForward = Vector3.Slerp(viewForward, head.forward, 1f - Mathf.Exp(-6f * Time.deltaTime)).normalized;
             view.SetPositionAndRotation(head.position + viewForward * FollowDistance,
                 Quaternion.LookRotation(viewForward, Vector3.up));
+            // The flash fills the view whichever way the head turns; the words stay where the snap happened.
+            flash.SetPositionAndRotation(head.position + head.forward * 0.3f, head.rotation);
+            if (finaleRun == null || !finaleGroup.gameObject.activeSelf) finaleGroup.SetPositionAndRotation(
+                head.position + viewForward * 1.2f, Quaternion.LookRotation(viewForward, Vector3.up));
+        }
+
+        // ------------------------------------------------------------------ the snap
+
+        void OnSnap(Vector3 at)
+        {
+            if (!placed || finaleRun != null) return;
+            finaleRun = StartCoroutine(Finale());
+        }
+
+        // A snap: a click, a white-out that hides everything, then the closing words typed out as the white clears.
+        IEnumerator Finale()
+        {
+            voice.PlayOneShot(snapClick, 1f);
+            yield return new WaitForSeconds(0.12f);
+            voice.PlayOneShot(snapBoom, 1f);
+
+            bool hadRoom = room.gameObject.activeSelf, hadView = view.gameObject.activeSelf;
+            finaleText.text = finale.ToUpperInvariant();
+            finaleText.maxVisibleCharacters = 0;
+            finaleText.alpha = 1f;
+
+            flash.gameObject.SetActive(true);
+            for (float t = 0f; t < 1f; t += Time.deltaTime / 0.15f)
+            {
+                SetFlash(t);
+                yield return null;
+            }
+            SetFlash(1f);
+            room.gameObject.SetActive(false);
+            view.gameObject.SetActive(false);
+            finaleGroup.gameObject.SetActive(true);
+            yield return new WaitForSeconds(0.12f);
+
+            int total = finaleText.text.Length;
+            const float clear = 1.8f, perLetter = 0.09f;
+            for (float t = 0f; t < clear; t += Time.deltaTime)
+            {
+                SetFlash(1f - Mathf.SmoothStep(0f, 1f, t / clear));
+                finaleText.maxVisibleCharacters = Mathf.Min(total, Mathf.FloorToInt(t / perLetter));
+                yield return null;
+            }
+            SetFlash(0f);
+            flash.gameObject.SetActive(false);
+            for (int i = finaleText.maxVisibleCharacters; i <= total; i++)
+            {
+                finaleText.maxVisibleCharacters = i;
+                yield return new WaitForSeconds(perLetter);
+            }
+
+            yield return new WaitForSeconds(4f);
+            for (float t = 0f; t < 1f; t += Time.deltaTime / 1.2f)
+            {
+                finaleText.alpha = 1f - t;
+                yield return null;
+            }
+            finaleGroup.gameObject.SetActive(false);
+            room.gameObject.SetActive(hadRoom);
+            view.gameObject.SetActive(hadView);
+            finaleRun = null;
+        }
+
+        // The flash adds light. It is held to part of full white: a whole view at full brightness is the most the glasses
+        // can be asked to show, and the link to them has dropped during it.
+        const float FlashPeak = 0.6f;
+        void SetFlash(float strength) => flashLook.SetColor("_Tint", new Color(1f, 1f, 1f, Mathf.Clamp01(strength) * FlashPeak));
+
+        void BuildFinale()
+        {
+            flashLook = Glow.Material(Texture2D.whiteTexture, true);
+            flash = new GameObject("White flash", typeof(MeshFilter), typeof(MeshRenderer)).transform;
+            flash.SetParent(transform, false);
+            flash.localScale = Vector3.one * 4f;
+            flash.GetComponent<MeshFilter>().sharedMesh = Glow.Square();
+            flash.GetComponent<MeshRenderer>().sharedMaterial = flashLook;
+            flash.gameObject.SetActive(false);
+
+            finaleGroup = Group("Finale", transform);
+            finaleText = Words(finaleGroup, "Words", Vector3.zero, 0.75f, TextAlignmentOptions.Center);
+            finaleText.fontStyle = FontStyles.Bold;
+            finaleText.characterSpacing = 14f;
+            finaleText.color = Color.white;
+            finaleGroup.gameObject.SetActive(false);
+
+            snapClick = Clip("Snap", 0.14f, (t, n) => n * 0.9f * Mathf.Exp(-t * 420f) +
+                Mathf.Sin(2f * Mathf.PI * 2300f * t) * 0.45f * Mathf.Exp(-t * 260f));
+            snapBoom = Clip("Boom", 2.2f, (t, n) =>
+                Mathf.Sin(2f * Mathf.PI * (46f - t * 8f) * t) * 0.9f * Mathf.Exp(-t * 1.9f) +
+                n * 0.35f * Mathf.Exp(-t * 3.2f) +
+                (Mathf.Sin(2f * Mathf.PI * 880f * t) + Mathf.Sin(2f * Mathf.PI * 1320f * t) * 0.7f +
+                 Mathf.Sin(2f * Mathf.PI * 1760f * t) * 0.5f) * 0.1f * Mathf.Min(t * 3f, 1f) * Mathf.Exp(-t * 1.4f));
+        }
+
+        static AudioClip Clip(string name, float seconds, Func<float, float, float> wave)
+        {
+            const int rate = 44100;
+            var samples = new float[Mathf.CeilToInt(seconds * rate)];
+            var random = new System.Random(11);
+            for (int i = 0; i < samples.Length; i++)
+                samples[i] = Mathf.Clamp(wave((float)i / rate, (float)random.NextDouble() * 2f - 1f), -1f, 1f);
+            var clip = AudioClip.Create(name, samples.Length, 1, rate, false);
+            clip.SetData(samples, 0);
+            return clip;
         }
 
         void Fingertips()
@@ -262,8 +389,8 @@ namespace SuryaMR
             clock.text = $"{now:HH:mm:ss}\n<size=70%>{now:ddd dd MMM}";
 
             var device = InputDevices.GetDeviceAtXRNode(XRNode.Head);
-            bool position = device.TryGetFeatureValue(CommonUsages.trackingState, out InputTrackingState state) &&
-                            (state & InputTrackingState.Position) != 0;
+            bool position = device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.trackingState, out UnityEngine.XR.InputTrackingState state) &&
+                            (state & UnityEngine.XR.InputTrackingState.Position) != 0;
             bool left = hands.TryGetIndexTip(HandSide.Left, out _), right = hands.TryGetIndexTip(HandSide.Right, out _);
             string seen = left && right ? "BOTH" : left ? "LEFT" : right ? "RIGHT" : "NONE";
             status.text = $"HEAD {(position ? "6DoF" : "<color=#FFA633>3DoF</color>")}\nHANDS {seen}";
@@ -420,6 +547,7 @@ namespace SuryaMR
         void OnDestroy()
         {
             if (material != null) Destroy(material);
+            if (flashLook != null) Destroy(flashLook);
         }
     }
 }

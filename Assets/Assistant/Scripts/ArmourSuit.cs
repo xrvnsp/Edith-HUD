@@ -24,7 +24,13 @@ namespace SuryaMR
         public bool Worn { get; private set; }
 
         const float ChargeSeconds = 0.9f, HoldAfterCharge = 1f, PushSpeed = 0.45f, Range = 3f;
-        const float PieceSeconds = 0.45f;
+
+        // How a piece appears during the suit-up. Slide: it starts out of place, offset and rolled, and ratchets in
+        // with a few hard stops, like a mechanism locking. Pop: it snaps in place with a small overshoot.
+        enum Grow { Slide, Pop }
+
+        // The whole assembly runs about this long; everything below is timed against it.
+        const float SuitSeconds = 2.4f;
 
         static readonly Color Red = new Color(0.6f, 0.025f, 0.035f), Gold = new Color(0.92f, 0.62f, 0.2f),
             Steel = new Color(0.22f, 0.25f, 0.29f), Core = new Color(0.55f, 0.95f, 1f);
@@ -32,9 +38,10 @@ namespace SuryaMR
         class Piece
         {
             public Transform at;
-            public float delay;
-            public Vector3 from;
-            public Quaternion spin;
+            public float delay, seconds;
+            public Grow grow;
+            public Vector3 slide; // Slide only: where it starts, relative to its place, in its own directions
+            public float roll;    // Slide only: how far it starts turned about its length, in degrees
         }
 
         class Segment
@@ -59,22 +66,33 @@ namespace SuryaMR
 
             public float charge, ready, rest;
             public bool mustRelax;
+            public Transform glow;      // the light gathering in the palm
+            public Material glowLook;
+            public ParticleSystem pull; // sparks drawn into the palm while it charges
+            public bool pressed;        // a snap: thumb and middle finger pressed together...
+            public float pressedAt, releasedAt, palmAtRelease, snapCool;
             public readonly Queue<(float time, Vector3 position)> history = new Queue<(float, Vector3)>();
         }
 
         class Beam
         {
             public GameObject root;
-            public LineRenderer outer, inner;
+            public LineRenderer halo, mid, core;
+            public Transform muzzle, impact;
             public readonly List<LineRenderer> rings = new List<LineRenderer>();
-            public Vector3 from, direction;
+            public Vector3 from, direction, side;
             public float born;
         }
 
         readonly Hand[] worn = new Hand[2];
         readonly bool[] unfit = new bool[2];
         readonly List<Beam> beams = new List<Beam>();
-        Material red, gold, steel, shine;
+        Material red, gold, steel, shine, flare, streak;
+        ParticleSystem sparks;
+        Mesh square;
+
+        /// <summary>Raised when a finger snap is seen, with where the fingers are.</summary>
+        public event System.Action<Vector3> Snapped;
         AudioSource sound;
         AudioClip clank, chargeUp, blast;
 
@@ -86,6 +104,10 @@ namespace SuryaMR
             gold = Paint(Gold, 60f, 0.25f);
             steel = Paint(Steel, 30f, 0.15f);
             shine = new Material(glow);
+            flare = Glow.Material(Glow.Soft);
+            streak = Glow.Material(Glow.Streak);
+            square = Glow.Square();
+            sparks = Spray();
             sound = gameObject.AddComponent<AudioSource>();
             sound.playOnAwake = false;
             sound.spatialBlend = 0f;
@@ -132,6 +154,8 @@ namespace SuryaMR
             foreach (var hand in worn)
             {
                 if (hand == null) continue;
+                if (hands.IsValid(hand.side)) Snaps(hand);
+                else hand.pressed = false;
                 bool shown = Worn && hands.IsValid(hand.side);
                 if (hand.root.activeSelf != shown) hand.root.SetActive(shown);
                 if (!shown) { hand.charge = 0f; hand.ready = 0f; hand.history.Clear(); continue; }
@@ -192,18 +216,39 @@ namespace SuryaMR
                 Vector3.one * (1f + hand.charge * 0.35f + (hand.charge >= 1f ? 0.06f * Mathf.Sin(Time.time * 30f) : 0f)));
         }
 
-        // Puts a piece where it belongs, or on its way there while the suit is still coming together.
+        // Puts a piece where it belongs, or part-grown while the suit is still assembling over the hand.
         static void Place(Hand hand, Piece piece, Vector3 position, Quaternion rotation, Vector3 scale)
         {
-            float t = Mathf.Clamp01((Time.time - hand.suitStart - piece.delay) / PieceSeconds);
+            float t = Mathf.Clamp01((Time.time - hand.suitStart - piece.delay) / piece.seconds);
             bool shown = t > 0f;
             if (piece.at.gameObject.activeSelf != shown) piece.at.gameObject.SetActive(shown);
             if (!shown) return;
 
-            float left = Mathf.Pow(1f - t, 3f);
-            piece.at.SetPositionAndRotation(position + piece.from * left,
-                rotation * Quaternion.Slerp(Quaternion.identity, piece.spin, left));
-            piece.at.localScale = scale * Mathf.Lerp(1f, 0.6f, left);
+            switch (piece.grow)
+            {
+                case Grow.Slide:
+                    float ratchet = Ratchet(t), left = 1f - ratchet;
+                    position += rotation * piece.slide * left;
+                    rotation *= Quaternion.AngleAxis(piece.roll * left, Vector3.forward);
+                    scale *= Mathf.Lerp(0.85f, 1f, ratchet);
+                    break;
+                default:
+                    // A small overshoot, as if it snapped into place.
+                    float c = 2.2f, back = 1f + (c + 1f) * Mathf.Pow(t - 1f, 3f) + c * Mathf.Pow(t - 1f, 2f);
+                    scale *= Mathf.Max(back, 0.001f);
+                    break;
+            }
+            piece.at.SetPositionAndRotation(position, rotation);
+            piece.at.localScale = scale;
+        }
+
+        // One fast move that overshoots a little and settles, so a plate seems to snap into its latch.
+        static float Ratchet(float t)
+        {
+            if (t >= 1f) return 1f;
+            const float c = 1.4f;
+            float u = t - 1f;
+            return 1f + (c + 1f) * u * u * u + c * u * u;
         }
 
         // ------------------------------------------------------------------ building
@@ -239,10 +284,13 @@ namespace SuryaMR
             hand.root = new GameObject($"{side} gauntlet");
             hand.root.transform.SetParent(transform, false);
 
-            hand.cuff = Make(hand, "Cuff", 0f);
+            // The suit assembles from the fingertips: each finger's plates slide on and lock one after
+            // another back toward the knuckle, then the back and palm close over the hand, then the cuff locks on.
+            const float Run = 0.25f;
+            hand.back = Make(hand, "Back", 1.0f, Grow.Slide, 0.4f, new Vector3(0f, 0.05f, 0.02f), 25f);
+            hand.palm = Make(hand, "Palm", 1.08f, Grow.Slide, 0.4f, new Vector3(0f, -0.05f, 0.02f), -25f);
+            hand.cuff = Make(hand, "Cuff", 1.4f, Grow.Slide, 0.45f, new Vector3(0f, 0f, -0.09f), 40f);
             Cuff(hand.cuff.at);
-            hand.back = Make(hand, "Back", 0.25f);
-            hand.palm = Make(hand, "Palm", 0.35f);
 
             for (int f = 0; f < fingers.Length; f++)
             {
@@ -251,39 +299,42 @@ namespace SuryaMR
                 for (int s = 0; s < 3; s++)
                 {
                     float r = radius * (1f - 0.1f * s);
-                    var piece = Make(hand, $"Plate {f}.{s}", 0.55f + s * 0.22f + f * 0.05f);
+                    float start = f * 0.05f + (2 - s) * Run;
+                    var piece = Make(hand, $"Plate {f}.{s}", start, Grow.Slide, 0.3f, new Vector3(0f, 0.04f, 0.03f), 55f);
                     Armour(piece.at, r, s == 2);
                     hand.segments.Add(new Segment { piece = piece, a = fingers[f][s], b = fingers[f][s + 1] });
                     if (s == 0) continue;
-                    var hinge = Make(hand, $"Hinge {f}.{s}", 0.6f + s * 0.22f + f * 0.05f);
+                    var hinge = Make(hand, $"Hinge {f}.{s}", start + 0.25f, Grow.Pop, 0.2f);
                     Hinge(hinge.at, r);
                     hand.studs.Add((hinge, fingers[f][s]));
                 }
                 if (thumb) continue;
-                var guard = Make(hand, $"Knuckle {f}", 0.5f + f * 0.05f);
+                var guard = Make(hand, $"Knuckle {f}", f * 0.05f + 0.85f, Grow.Pop, 0.2f);
                 Child(guard.at, "Guard", ArmourShapes.Dome(radius * 0.74f, radius * 0.36f, radius * 0.98f), gold,
                     new Vector3(0f, radius * 0.84f, 0f));
                 hand.studs.Add((guard, fingers[f][0]));
             }
 
-            hand.core = Make(hand, "Core", 1.3f);
+            hand.core = Make(hand, "Core", 1.85f, Grow.Pop, 0.3f);
+            // Light gathering in the palm, and sparks pulled into it, while the blast charges.
+            hand.glowLook = new Material(flare);
+            hand.glow = new GameObject("Palm light", typeof(MeshFilter), typeof(MeshRenderer)).transform;
+            hand.glow.SetParent(hand.root.transform, false);
+            hand.glow.GetComponent<MeshFilter>().sharedMesh = square;
+            hand.glow.GetComponent<MeshRenderer>().sharedMaterial = hand.glowLook;
+            hand.glow.gameObject.SetActive(false);
+            hand.pull = Gather(hand.root.transform);
             Repulsor(hand);
 
             hand.root.SetActive(false);
             return hand;
         }
 
-        Piece Make(Hand hand, string name, float delay)
+        Piece Make(Hand hand, string name, float delay, Grow grow, float seconds, Vector3 slide = default, float roll = 0f)
         {
             var at = new GameObject(name).transform;
             at.SetParent(hand.root.transform, false);
-            var piece = new Piece
-            {
-                at = at,
-                delay = delay,
-                from = (Random.onUnitSphere + Vector3.up * 0.6f).normalized * Random.Range(0.14f, 0.26f),
-                spin = Random.rotation
-            };
+            var piece = new Piece { at = at, delay = delay, seconds = seconds, grow = grow, slide = slide, roll = roll };
             hand.pieces.Add(piece);
             return piece;
         }
@@ -552,7 +603,7 @@ namespace SuryaMR
 
         // ------------------------------------------------------------------ the palm blast
 
-        bool SuitedUp(Hand hand) => Time.time - hand.suitStart > 1.3f + PieceSeconds;
+        bool SuitedUp(Hand hand) => Time.time - hand.suitStart > SuitSeconds;
 
         void Aim(Hand hand)
         {
@@ -586,6 +637,7 @@ namespace SuryaMR
             // A dropped reading or two only lets the charge sag.
             hand.charge = Mathf.Clamp01(hand.charge + Time.deltaTime / (aimed ? ChargeSeconds : -0.3f));
             Arc(hand.chargeRing, 0.031f, hand.charge * 360f);
+            Gather(hand, palm - back * 0.03f);
             if (hand.charge < 1f || !aimed) { hand.ready = 0f; return; }
 
             hand.ready += Time.deltaTime;
@@ -607,31 +659,87 @@ namespace SuryaMR
             return palm > 1e-4f && Vector3.Distance(wrist, At(hand, tip)) / palm > 1.7f;
         }
 
+        // Light gathering in the palm, and sparks pulled in, growing with the charge.
+        void Gather(Hand hand, Vector3 at)
+        {
+            bool on = hand.charge > 0.02f;
+            hand.glow.gameObject.SetActive(on);
+            var emission = hand.pull.emission;
+            emission.rateOverTime = on ? hand.charge * 140f : 0f;
+            if (!on) return;
+            float pulse = hand.charge >= 1f ? 1f + 0.18f * Mathf.Sin(Time.time * 42f) : 1f;
+            hand.glow.SetPositionAndRotation(at, Quaternion.LookRotation(at - head.position));
+            hand.glow.localScale = Vector3.one * ((0.025f + 0.1f * hand.charge * hand.charge) * pulse);
+            hand.glowLook.SetColor("_Tint", Core * (0.4f + hand.charge * 1.6f));
+            hand.pull.transform.position = at;
+        }
+
         void Fire(Vector3 from, Vector3 direction)
         {
             sound.PlayOneShot(blast, 0.9f);
             var beam = new Beam { root = new GameObject("Palm blast"), from = from, direction = direction, born = Time.time };
             beam.root.transform.SetParent(transform, false);
-            beam.outer = Ray(beam.root.transform, "Glow", from, from + direction * Range);
-            beam.inner = Ray(beam.root.transform, "Core", from, from + direction * Range);
-            for (int i = 0; i < 4; i++)
+            Vector3 side = Vector3.Cross(direction, Vector3.up);
+            beam.side = side.sqrMagnitude < 1e-4f ? Vector3.right : side.normalized;
+            beam.halo = Bolt(beam.root.transform, "Halo");
+            beam.mid = Bolt(beam.root.transform, "Body");
+            beam.core = Bolt(beam.root.transform, "Core");
+            beam.muzzle = Flash(beam.root.transform, "Muzzle flash");
+            beam.impact = Flash(beam.root.transform, "End flash");
+            for (int i = 0; i < 3; i++)
             {
-                var ring = Line(beam.root.transform, "Wave", 0.05f, 360f, 0.006f, Core);
+                var ring = Line(beam.root.transform, "Wave", 0.05f, 360f, 0.005f, Core);
                 ring.transform.rotation = Quaternion.LookRotation(direction);
                 beam.rings.Add(ring);
             }
+            sparks.transform.SetPositionAndRotation(from, Quaternion.LookRotation(direction));
+            sparks.Emit(140);
             beams.Add(beam);
         }
 
-        LineRenderer Ray(Transform parent, string name, Vector3 from, Vector3 to)
+        LineRenderer Bolt(Transform parent, string name)
         {
-            var line = Line(parent, name, 0.01f, 360f, 0.01f, Core);
+            var line = new GameObject(name).AddComponent<LineRenderer>();
+            line.transform.SetParent(parent, false);
             line.useWorldSpace = true;
             line.alignment = LineAlignment.View;
-            line.positionCount = 2;
-            line.SetPosition(0, from);
-            line.SetPosition(1, to);
+            line.textureMode = LineTextureMode.Stretch;
+            line.positionCount = BoltPoints;
+            line.sharedMaterial = streak;
+            line.numCapVertices = 0;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            line.receiveShadows = false;
             return line;
+        }
+
+        Transform Flash(Transform parent, string name)
+        {
+            var made = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            made.transform.SetParent(parent, false);
+            made.GetComponent<MeshFilter>().sharedMesh = square;
+            made.GetComponent<MeshRenderer>().sharedMaterial = new Material(flare);
+            made.SetActive(false);
+            return made.transform;
+        }
+
+        const int BoltPoints = 22;
+        const float BoltSpeed = 45f, BoltLife = 0.75f;
+
+        // A bolt between two distances along the shot, wandering a little off the straight line, most in the middle.
+        void Crackle(LineRenderer line, Beam beam, float tail, float head, float wander, float seed, Color colour, float width)
+        {
+            Vector3 up = Vector3.Cross(beam.direction, beam.side);
+            for (int i = 0; i < BoltPoints; i++)
+            {
+                float u = i / (BoltPoints - 1f), along = Mathf.Lerp(tail, head, u);
+                float envelope = Mathf.Sin(Mathf.PI * u) * Mathf.Clamp01(along * 8f);
+                float time = Time.time * 28f;
+                float x = (Mathf.PerlinNoise(along * 9f + time, seed) - 0.5f) * 2f;
+                float y = (Mathf.PerlinNoise(along * 9f - time, seed + 31f) - 0.5f) * 2f;
+                line.SetPosition(i, beam.from + beam.direction * along + (beam.side * x + up * y) * (wander * envelope));
+            }
+            line.startColor = line.endColor = colour;
+            line.widthMultiplier = width;
         }
 
         void AgeBeams()
@@ -639,31 +747,169 @@ namespace SuryaMR
             for (int i = beams.Count - 1; i >= 0; i--)
             {
                 var beam = beams[i];
-                float t = (Time.time - beam.born) / 0.5f;
-                if (t >= 1f) { Destroy(beam.root); beams.RemoveAt(i); continue; }
+                float age = Time.time - beam.born;
+                if (age >= BoltLife)
+                {
+                    Destroy(beam.muzzle.GetComponent<MeshRenderer>().sharedMaterial);
+                    Destroy(beam.impact.GetComponent<MeshRenderer>().sharedMaterial);
+                    Destroy(beam.root);
+                    beams.RemoveAt(i);
+                    continue;
+                }
 
-                float fade = 1f - t * t;
-                beam.outer.widthMultiplier = 0.07f * fade;
-                beam.outer.startColor = beam.outer.endColor = new Color(Core.r, Core.g, Core.b, 0.4f * fade);
-                beam.inner.widthMultiplier = 0.022f * fade;
-                beam.inner.startColor = beam.inner.endColor = new Color(1f, 1f, 1f, fade);
+                // The head runs out to full range almost at once, the beam holds a moment, then thins and fades.
+                float head = Mathf.Min(Range, age * BoltSpeed);
+                const float hold = 0.16f;
+                float tail = 0f;
+                float fade = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((age - hold) / (BoltLife - hold)));
+                float flicker = 0.85f + 0.15f * Mathf.PerlinNoise(Time.time * 60f, 3f);
+                Crackle(beam.halo, beam, tail, head, 0.03f, 1f, new Color(0.15f, 0.7f, 1f, 0.6f * fade * flicker), 0.14f * (0.5f + 0.5f * fade));
+                Crackle(beam.mid, beam, tail, head, 0.012f, 7f, new Color(0.6f, 0.95f, 1f, 0.95f * fade), 0.045f * (0.5f + 0.5f * fade));
+                Crackle(beam.core, beam, tail, head, 0.003f, 13f, new Color(1f, 1f, 1f, fade), 0.014f * (0.5f + 0.5f * fade));
+
+                Billboard(beam.muzzle, beam.from, age < 0.2f, 0.06f + age * 1.6f, Color.white * (4f * Mathf.Pow(1f - age / 0.2f, 2f)));
+                float landed = age - Range / BoltSpeed;
+                Billboard(beam.impact, beam.from + beam.direction * Range, landed > 0f && landed < 0.4f,
+                    0.12f + landed * 1.4f, Core * (3f * Mathf.Pow(Mathf.Clamp01(1f - landed / 0.4f), 2f)));
+
                 for (int r = 0; r < beam.rings.Count; r++)
                 {
-                    float along = Mathf.Clamp01(t * 1.6f - r * 0.14f);
+                    float along = Mathf.Clamp01(age / 0.55f - r * 0.12f);
                     var ring = beam.rings[r];
                     ring.transform.position = beam.from + beam.direction * (along * Range);
-                    ring.transform.localScale = Vector3.one * (0.4f + along * 2f);
-                    ring.startColor = ring.endColor = new Color(Core.r, Core.g, Core.b, along > 0f ? fade : 0f);
+                    ring.transform.localScale = Vector3.one * (0.3f + along * 2.4f);
+                    ring.startColor = ring.endColor = new Color(Core.r, Core.g, Core.b, along > 0f ? 0.7f * fade * (1f - along) : 0f);
                 }
             }
         }
+
+        void Billboard(Transform at, Vector3 position, bool visible, float size, Color tint)
+        {
+            if (at.gameObject.activeSelf != visible) at.gameObject.SetActive(visible);
+            if (!visible) return;
+            at.SetPositionAndRotation(position, Quaternion.LookRotation(position - head.position));
+            at.localScale = Vector3.one * size;
+            at.GetComponent<MeshRenderer>().sharedMaterial.SetColor("_Tint", tint);
+        }
+
+        // Sparks thrown out along the shot. One system, fired with Emit.
+        ParticleSystem Spray()
+        {
+            var ps = NewParticles("Blast sparks");
+            var main = ps.main;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.25f, 0.7f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.5f, 6.5f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.007f, 0.02f);
+            main.startColor = new ParticleSystem.MinMaxGradient(Color.white, Core);
+            main.gravityModifier = 0.25f;
+            var shape = ps.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 15f;
+            shape.radius = 0.012f;
+            var shrink = ps.sizeOverLifetime;
+            shrink.enabled = true;
+            shrink.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0.15f)));
+            var renderer = ps.GetComponent<ParticleSystemRenderer>();
+            renderer.renderMode = ParticleSystemRenderMode.Stretch;
+            renderer.lengthScale = 3f;
+            renderer.velocityScale = 0.035f;
+            return ps;
+        }
+
+        // Specks drawn in toward the palm while it charges.
+        ParticleSystem Gather(Transform parent)
+        {
+            var ps = NewParticles("Charge sparks");
+            ps.transform.SetParent(parent, false);
+            var main = ps.main;
+            main.startLifetime = 0.3f;
+            main.startSpeed = -0.24f;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.003f, 0.007f);
+            main.startColor = new ParticleSystem.MinMaxGradient(Color.white, Core);
+            var shape = ps.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = 0.075f;
+            shape.radiusThickness = 0f;
+            var emission = ps.emission;
+            emission.enabled = true;
+            emission.rateOverTime = 0f;
+            ps.Play();
+            return ps;
+        }
+
+        ParticleSystem NewParticles(string name)
+        {
+            var made = new GameObject(name, typeof(ParticleSystem));
+            made.transform.SetParent(transform, false);
+            var ps = made.GetComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.loop = true;
+            main.playOnAwake = false;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 400;
+            var emission = ps.emission;
+            emission.enabled = false;
+            var fade = ps.colorOverLifetime;
+            fade.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Core, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.15f), new GradientAlphaKey(0f, 1f) });
+            fade.color = gradient;
+            var renderer = made.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = flare;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            return ps;
+        }
+
+        // ------------------------------------------------------------------ the finger snap
+
+        // Thumb and middle finger pressed together, then the middle finger flicked down onto the palm.
+        void Snaps(Hand hand)
+        {
+            if (Time.time < hand.snapCool) { hand.pressed = false; return; }
+            Vector3 thumb = At(hand, XRHandJointID.ThumbTip), middle = At(hand, XRHandJointID.MiddleTip);
+            Vector3 palm = Vector3.Lerp(At(hand, XRHandJointID.Wrist), At(hand, XRHandJointID.MiddleProximal), 0.55f);
+            float gap = Vector3.Distance(thumb, middle), toPalm = Vector3.Distance(middle, palm);
+
+            if (!hand.pressed)
+            {
+                if (gap >= 0.024f) return;
+                hand.pressed = true;
+                hand.pressedAt = Time.time;
+                hand.releasedAt = -1f;
+                return;
+            }
+            if (hand.releasedAt < 0f)
+            {
+                if (gap > 0.04f) { hand.releasedAt = Time.time; hand.palmAtRelease = toPalm; }
+                else if (Time.time - hand.pressedAt > 2f) hand.pressed = false; // only holding them together
+                return;
+            }
+            // Released: the finger has to arrive at the palm quickly. Closing a fist slowly does not count.
+            if (toPalm < 0.06f && hand.palmAtRelease - toPalm > 0.012f)
+            {
+                hand.pressed = false;
+                hand.snapCool = Time.time + 3f;
+                Snapped?.Invoke(middle);
+            }
+            else if (Time.time - hand.releasedAt > 0.3f) hand.pressed = false;
+        }
+
+        /// <summary>Does what a snap does, for trying it without a hand.</summary>
+        public void Snap() => Snapped?.Invoke(head.position + head.forward * 0.5f);
 
         // ------------------------------------------------------------------ sounds, made rather than recorded
 
         void Clanks(Hand hand)
         {
             float since = Time.time - hand.suitStart;
-            var at = new[] { 0.1f, 0.6f, 0.95f, 1.2f, 1.45f };
+            // One clank as each stage locks: the tips, the middle plates, the knuckle plates, knuckle guards, the
+            // back, the palm, the cuff and the core.
+            var at = new[] { 0.2f, 0.4f, 0.6f, 0.85f, 1.1f, 1.2f, 1.6f, 1.95f, 2.1f };
             while (hand.clanks < at.Length && since >= at[hand.clanks])
             {
                 sound.PlayOneShot(clank, 0.45f);
@@ -708,6 +954,9 @@ namespace SuryaMR
             Destroy(gold);
             Destroy(steel);
             Destroy(shine);
+            Destroy(flare);
+            Destroy(streak);
+            foreach (var hand in worn) if (hand != null) Destroy(hand.glowLook);
         }
     }
 }
