@@ -16,9 +16,9 @@ Charge an Iron Man-inspired repulsor, draw a Doctor Strange-inspired portal in t
 
 ## Live demo
 
-[![Watch the Edith HUD live demo](docs/edith-hud-demo.jpg)](docs/edith-hud-demo.mp4)
+![EDITH HUD animated demo — Iron Man gauntlets, Doctor Strange portal and Spider-Man web gestures](docs/edith-hud-preview.webp)
 
-[Watch or download the 33-second demo (MP4, 6.7 MB)](docs/edith-hud-demo.mp4). See the gauntlets assemble and fire a palm blast, a gesture-drawn portal, and wrist webs. Recorded from the Windows app view; not through the glasses.
+[Download the original 33-second demo (720p MP4, 6.7 MB)](https://github.com/xrvnsp/Edith-HUD/releases/download/v0.1.0/edith-hud-demo.mp4) to play it in your video player. See the gauntlets assemble and fire a palm blast, a gesture-drawn portal, and wrist webs. Recorded from the Windows app view; not through the glasses.
 
 | Iron Man | Dr Strange | Web |
 | :---: | :---: | :---: |
