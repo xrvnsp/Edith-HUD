@@ -1,9 +1,18 @@
-# Edith HUD
+# EDITH HUD | Unity OpenXR Hand Tracking for VITURE Luma Ultra
 
-A hands-free display for **VITURE Luma Ultra** glasses on Windows. Charge a palm blast, draw a portal in the air or aim a web with your index finger. Edith uses OpenXR for head and hand tracking.
+**EDITH HUD** is a superhero-inspired augmented reality (AR) heads-up display and mixed reality (MR) experiment built in **Unity 6 and C#** for **VITURE Luma Ultra** AR glasses on Windows. It uses Unity OpenXR and XR Hands for real-time head and hand tracking, with gesture-driven interactions and visual effects (VFX).
 
-[Download the latest release](https://github.com/xrvnsp/Edith-HUD/releases/latest) · [Controls](#controls) · [Build from source](#build-from-source)
+Charge an Iron Man-inspired repulsor, draw a Doctor Strange-inspired portal in the air, or fire Spider-Man-inspired wrist webs using your hands. The Windows PC mirror shows the camera feed with the HUD overlaid; the project is intended for XR developers exploring hands-free spatial interfaces and AR glasses.
 
+### Project highlights
+
+- **Iron Man HUD:** animated articulated gauntlet assembly and palm repulsor effects.
+- **Doctor Strange portal:** fingertip gesture recognition and procedural portal shaders.
+- **Spider-Man web mode:** independent wrist effects and gesture-controlled web interactions.
+- **Hand-tracking UI:** direct poke controls, pinch gestures and a movable menu.
+- **Windows XR development:** Unity 6, OpenXR, XR Hands and XR Interaction Toolkit, using VITURE Liquid as the active OpenXR runtime.
+
+[Download the latest release](https://github.com/xrvnsp/Edith-HUD/releases/latest) · [Live demo](#live-demo) · [Controls](#controls) · [Build from source](#build-from-source)
 
 ## Live demo
 
@@ -15,7 +24,7 @@ A hands-free display for **VITURE Luma Ultra** glasses on Windows. Charge a palm
 | :---: | :---: | :---: |
 | <img src="docs/gauntlet-palm.png" alt="Gold gauntlet with a glowing palm core" width="245"> | <img src="docs/mystic-nebula.png" alt="Gold gateway looking into a nebula" width="300"> | <img src="docs/web-glove.png" alt="Crimson glove with gold trim and cyan channels" width="245"> |
 
-*The images and animation here are Unity renders using sample hands. The glasses are see-through, so black areas leave the room visible.*
+*The three stills above and the gauntlet GIF below are Unity renders using sample hands; the demo video is a Windows app-view recording. The glasses are see-through, so black areas leave the room visible.*
 
 ## Run on Windows
 
@@ -76,6 +85,19 @@ The gauntlets assemble from fingertips to cuff. Face an open palm away from you 
 | `[` / `]` and arrows | Resize and reposition the overlay. |
 
 If the glasses disconnect, reconnect them and restart Liquid before relaunching the HUD. Short tracking gaps can hide the hand effects. Gesture thresholds and visual comfort still need testing on physical glasses.
+
+## Technology and compatibility
+
+| Component | Details |
+| --- | --- |
+| Engine | Unity 6 (6000.0.60f1), C# |
+| XR runtime | Unity OpenXR Plugin 1.18.1; VITURE Liquid |
+| Hand tracking | Unity XR Hands 1.5.1 |
+| XR interaction | XR Interaction Toolkit 2.6.5 |
+| Target | VITURE Luma Ultra AR glasses, Windows 11 x64 PC |
+| Rendering | Real-time hand overlays, procedural shaders and gesture-driven VFX |
+
+This is a Windows OpenXR prototype, not a standalone Android/Quest application. The demo shows the PC-view overlay; gesture accuracy and comfort on the physical glasses still require validation.
 
 ## Build from source
 
