@@ -4,6 +4,13 @@ A hands-free display for **VITURE Luma Ultra** glasses on Windows. Charge a palm
 
 [Download the latest release](https://github.com/xrvnsp/Edith-HUD/releases/latest) · [Controls](#controls) · [Build from source](#build-from-source)
 
+
+## Live demo
+
+[![Watch the Edith HUD live demo](docs/edith-hud-demo.jpg)](docs/edith-hud-demo.mp4)
+
+[Watch or download the 33-second demo (MP4, 6.7 MB)](docs/edith-hud-demo.mp4). See the gauntlets assemble and fire a palm blast, a gesture-drawn portal, and wrist webs. Recorded from the Windows app view; not through the glasses.
+
 | Iron Man | Dr Strange | Web |
 | :---: | :---: | :---: |
 | <img src="docs/gauntlet-palm.png" alt="Gold gauntlet with a glowing palm core" width="245"> | <img src="docs/mystic-nebula.png" alt="Gold gateway looking into a nebula" width="300"> | <img src="docs/web-glove.png" alt="Crimson glove with gold trim and cyan channels" width="245"> |
